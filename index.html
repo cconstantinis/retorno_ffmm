@@ -322,8 +322,17 @@ async function cargarHistorico(){
   }catch(e){}
 }
 
+// Último valor cuota publicado ≤ iso (hasta 5 días atrás): cubre fondos que no publican fines de semana (Scotia)
+function vcAt(fondo,iso){
+  if(!iso)return null;
+  if(historico[iso]?.[fondo])return historico[iso][fondo];
+  const lim=isoRestar(iso,5);
+  const ks=Object.keys(historico).filter(k=>k<iso&&k>=lim&&historico[k][fondo]).sort();
+  return ks.length?historico[ks[ks.length-1]][fondo]:null;
+}
+
 function retorno(fondo,vcFin,isoFin,isoIni){
-  const vcIni=historico[isoIni]?.[fondo];
+  const vcIni=vcAt(fondo,isoIni);
   if(!vcIni||!vcFin)return null;
   const neto=(vcFin/vcIni-1)*10000;
   const bruto=neto+ajuste(fondo,new Date(isoIni),new Date(isoFin));
@@ -378,7 +387,7 @@ async function calcular(){
   const rows=[];
   for(const[cat,fondos] of Object.entries(CATS)){
     for(const f of fondos){
-      const vcF=vcFin[f]||null;
+      const vcF=vcFin[f]||vcAt(f,currentIsoFin);
       const rets={};
       for(const v of ['1','3','7','15','30','mtd','3m','ytd']){
         const isoIni=isoVentanas[v];
