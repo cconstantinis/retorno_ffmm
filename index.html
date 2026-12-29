@@ -109,6 +109,8 @@ td.share{color:var(--muted);}
 .est{color:var(--muted);cursor:help;margin-left:2px;}
 .aviso{font-size:12px;line-height:1.5;background:#fdf6e3;border:1px solid #e8d9a8;border-radius:var(--r);padding:8px 12px;margin-bottom:14px;color:#5c4a12;}
 .aviso:empty{display:none;}
+.aviso button{font:inherit;color:var(--blue);background:none;border:none;padding:0;text-decoration:underline;cursor:pointer;}
+.lag{display:inline-block;font-family:var(--mono);font-size:9px;color:#5c4a12;background:#fdf6e3;border:1px solid #e8d9a8;border-radius:3px;padding:0 4px;margin-left:6px;white-space:nowrap;}
 th.w280{min-width:280px;}th.w240{min-width:240px;}
 .ns{display:none;}
 @media(max-width:700px){
@@ -150,6 +152,8 @@ th.w280{min-width:280px;}th.w240{min-width:240px;}
   <button class="pill" onclick="setFin('vier')">Último viernes</button>
 </div>
 <div class="status" id="status"></div>
+
+<div class="aviso" id="aviso-fecha"></div>
 
 <div class="tabpane on" id="tab-res">
 <div id="content-res"><div class="empty">Selecciona una fecha de corte y presiona Calcular.</div></div>
@@ -389,13 +393,35 @@ function factorRepartos(fondo,isoIni,isoFin){
   return k;
 }
 
-function retorno(fondo,vcFin,isoFin,isoIni){
+// Fecha del último valor cuota publicado por el fondo a la fecha de corte (hasta 30 días atrás)
+function ultimaVC(fondo,iso){
+  for(let i=0,k=iso;i<=30;i++,k=isoRestar(k,1))if(historico[k]?.[fondo])return k;
+  return null;
+}
+
+// Retorno entre el inicio de la ventana y el último dato publicado del fondo.
+// Si el fondo no publicó nada después del inicio de la ventana no hay retorno que mostrar (—):
+// con 1 día de atraso queda vacío 1d; con 3 días, 1d y 3d.
+function retorno(fondo,isoFin,isoIni,exacto){
+  const fin=ultimaVC(fondo,isoFin);
+  if(!isoIni||!fin||fin<=isoIni)return null;
+  if(exacto&&!historico[isoIni]?.[fondo])return null; // 1d exige el valor cuota del día anterior
   const vcIni=vcAt(fondo,isoIni);
-  if(!vcIni||!vcFin)return null;
-  const neto=(vcFin/vcIni*factorRepartos(fondo,isoIni,isoFin)-1)*10000;
-  const bruto=aBruto(neto,ajuste(fondo,new Date(isoIni),new Date(isoFin)));
+  if(!vcIni)return null;
+  const neto=(historico[fin][fondo]/vcIni*factorRepartos(fondo,isoIni,fin)-1)*10000;
+  const bruto=aBruto(neto,ajuste(fondo,new Date(isoIni),new Date(fin)));
   return{neto,bruto};
 }
+
+// Valores comparables de una categoría en una ventana: todos medidos a la última fecha que tienen en común,
+// para que un fondo atrasado no pierda puestos por tener menos días
+function comparables(cat,v,tipo){
+  const con=rowsG.filter(r=>r.cat===cat&&r.rets[v]);
+  if(!con.length)return[];
+  const comun=con.map(r=>r.ult).sort()[0];
+  return con.map(r=>({f:r.f,x:retorno(r.f,comun,isoVentanasG[v],v==='1')?.[tipo]})).filter(o=>o.x!=null&&!isNaN(o.x));
+}
+const marcaLag=k=>k&&k<currentIsoFin?`<span class="lag" title="Último dato publicado por el fondo">al ${fechaCorta(k)}</span>`:'';
 
 async function calcular(){
   const isoFin=document.getElementById("d1").value;
@@ -445,19 +471,19 @@ async function calcular(){
   const rows=[];
   for(const[cat,fondos] of Object.entries(CATS)){
     for(const f of fondos){
-      const vcF=vcFin[f]||vcAt(f,currentIsoFin);
       const rets={};
       for(const v of ['1','3','7','15','30','mtd','3m','ytd']){
         const isoIni=isoVentanas[v];
-        rets[v]=isoIni?retorno(f,vcF,currentIsoFin,isoIni):null;
+        rets[v]=retorno(f,currentIsoFin,isoIni,v==='1');
       }
-      rows.push({cat,f,vcF,rets});
+      rows.push({cat,f,ult:ultimaVC(f,currentIsoFin),rets});
     }
   }
 
   const fmtD=iso=>new Date(iso+'T12:00:00').toLocaleDateString('es-PE',{day:'2-digit',month:'short',year:'numeric'});
   st(`Cierre al ${fmtD(currentIsoFin)}`);
   rowsG=rows;
+  avisoFecha(rows);
   renderTablas(rows);
   poblarSelectFondo();
   document.getElementById("chart-section").classList.add("visible");
@@ -466,6 +492,19 @@ async function calcular(){
   renderAUM();
   renderResumen();
   document.getElementById("btnCalc").disabled=false;
+}
+
+// Avisa cuando la fecha de corte está incompleta y ofrece el último día con todos los fondos
+function avisoFecha(rows){
+  const aldia=rows.filter(r=>r.ult===currentIsoFin);
+  let txt='';
+  if(aldia.length<rows.length){
+    const safs=[...new Set(aldia.map(r=>safNombre(r.f)))].join(', ');
+    const completo=Object.keys(historico).filter(k=>k<currentIsoFin&&rows.every(r=>historico[k][r.f])).sort().pop();
+    txt=`Al ${fechaCorta(currentIsoFin)} solo ${aldia.length} de ${rows.length} fondos tienen valor cuota (${safs}). Los demás llevan la fecha de su último dato junto al nombre, y las ventanas sin dato nuevo salen con —. Puestos y flechas comparan a todos a la misma fecha.`
+      +(completo?` <button onclick="document.getElementById('d1').value='${completo}';calcular()">Ver al ${fechaCorta(completo)}, último día completo</button>`:'');
+  }
+  document.getElementById("aviso-fecha").innerHTML=txt;
 }
 
 function renderTablas(rows){
@@ -477,11 +516,8 @@ function renderTablas(rows){
     for(const[cat,fondos] of Object.entries(CATS)){
       rank[cat]={};
       for(const v of cols){
-        const vals=rows.filter(r=>r.cat===cat&&r.rets[v]!==null)
-          .map(r=>({f:r.f,val:r.rets[v]?.[tipo]}))
-          .filter(x=>x.val!==null&&!isNaN(x.val))
-          .sort((a,b)=>b.val-a.val);
-        if(vals.length){rank[cat][v]={top:vals[0].f,bot:vals[vals.length-1].f};}
+        const vals=comparables(cat,v,tipo).sort((a,b)=>b.x-a.x);
+        if(vals.length>1){rank[cat][v]={top:vals[0].f,bot:vals[vals.length-1].f};}
       }
     }
     let html=`<div class="tcard"><div class="tscroll"><table>
@@ -493,7 +529,7 @@ function renderTablas(rows){
         lastCat=r.cat;
       }
       html+=`<tr class="drow" onclick="selectFondoChart('${r.f.replace(/'/g,"\\'")}')">`;
-      html+=`<td class="fname">${nombre(r.f)}${esDistributivo(r.f)?'<span class="est" title="Incluye repartos trimestrales estimados">*</span>':''}</td>`;
+      html+=`<td class="fname">${nombre(r.f)}${esDistributivo(r.f)?'<span class="est" title="Incluye repartos trimestrales estimados">*</span>':''}${marcaLag(r.ult)}</td>`;
       for(const v of cols){
         const ret=r.rets[v];const val=ret?.[tipo];
         if(val===null||val===undefined||isNaN(val)){html+=`<td class="na">—</td>`;}
@@ -661,9 +697,9 @@ function renderResumen(){
   let h=`<table><thead><tr><th class="l w280">Fondo</th>${th}</tr></thead><tbody>`;
   for(const[cat,fondos] of Object.entries(CATS)){
     for(const f of fondos.filter(esCC)){
-      h+=`<tr class="drow" onclick="irAFondo('${f}')"><td class="fname">${nombre(f)}</td>`;
+      h+=`<tr class="drow" onclick="irAFondo('${f}')"><td class="fname">${nombre(f)}${marcaLag(ultimaVC(f,currentIsoFin))}</td>`;
       for(const v of cols){
-        const vals=rowsG.filter(r=>r.cat===cat&&r.rets[v]).map(r=>({f:r.f,x:r.rets[v][resTipo]})).filter(o=>!isNaN(o.x));
+        const vals=comparables(cat,v,resTipo);
         const mio=vals.find(o=>o.f===f),peers=vals.filter(o=>o.f!==f);
         if(!mio||!peers.length){h+=`<td class="na">—</td>`;continue;}
         const dif=mio.x-peers.reduce((a,o)=>a+o.x,0)/peers.length;
@@ -686,12 +722,14 @@ function renderResumen(){
   for(const[cat,fondos] of Object.entries(CATS)){
     for(const f of fondos.filter(esCC)){
       const fin=aumAt(f,currentIsoFin),s1=share(f,fondos,currentIsoFin);
-      const est=fondos.map(p=>aumInfo(p,currentIsoFin)?.est).filter(Boolean).sort()[0];
+      const infos=fondos.map(p=>aumInfo(p,currentIsoFin));
+      const est=infos.some(i=>i?.est);
+      const comun=infos.map(i=>i?.k||'').sort()[0]; // patrimonio más antiguo de la categoría
       if(est)hayEst=true;
-      a+=`<tr class="drow" onclick="irAAUM('${cat}')"><td class="fname">${nombre(f)}</td>`;
+      a+=`<tr class="drow" onclick="irAAUM('${cat}')"><td class="fname">${nombre(f)}${marcaLag(aumInfo(f,currentIsoFin)?.k)}</td>`;
       a+=`<td>${fin==null?'—':(esUSD(cat)?'US$ ':'S/ ')+fmtMM(fin)}</td><td class="share">${s1==null?'—':s1.toFixed(1)+'%'+(est?'<span class="est" title="Un peer tiene patrimonio sostenido">†</span>':'')}</td>`;
       for(const v of cols){
-        const s0=est&&isoVentanasG[v]>=est?null:share(f,fondos,isoVentanasG[v]);
+        const s0=isoVentanasG[v]>=comun?null:share(f,fondos,isoVentanasG[v]);
         if(s0==null||s1==null){a+=`<td class="na">—</td>`;continue;}
         const x=s1-s0;
         a+=`<td class="${Math.abs(x)<0.05?'neu':x>0?'pos':'neg'}">${x>=0?'+':''}${x.toFixed(1)}</td>`;
@@ -741,7 +779,7 @@ function aumInfo(f,iso){
     let v=aumIdx[k]?.[f];
     if(v>0){
       if(esUSD(catDe(f))){const tc=aumIdx[k]._TC||tcAt(k);if(!tc)return null;v=v/tc;}
-      return{v:v/1e6,est:sosp?k:null};
+      return{v:v/1e6,k,est:sosp?k:null};
     }
     if(aumSosp[k]&&f in aumSosp[k])sosp=true;
   }
@@ -768,10 +806,10 @@ function renderAUM(){
     for(const f of fondos){
       const info=aumInfo(f,iso);
       const fin=info?.v??null;
-      const d={fin,est:info?.est||null,delta:{},pct:{}};
+      const d={fin,k:info?.k||null,est:info?.est||null,delta:{},pct:{}};
       for(const v of cols){
-        // Con dato sostenido, no hay variación que medir si la ventana empieza después de ese dato
-        const ini=d.est&&isoVentanasG[v]>=d.est?null:aumAt(f,isoVentanasG[v]);
+        // Sin dato nuevo después del inicio de la ventana no hay variación que medir
+        const ini=!d.k||isoVentanasG[v]>=d.k?null:aumAt(f,isoVentanasG[v]);
         d.delta[v]=(fin!=null&&ini!=null)?fin-ini:null;
         d.pct[v]=(fin!=null&&ini)?(fin/ini-1)*100:null;
       }
@@ -790,13 +828,16 @@ function renderAUM(){
       // ranking
       const rk={};
       for(const v of cols){
-        const vs=fondos.map(f=>({f,x:data[f][tipo][v]})).filter(o=>o.x!=null).sort((a,b)=>b.x-a.x);
+        // Flechas medidas a la última fecha común, igual que en Retornos
+        const con=fondos.filter(f=>data[f][tipo][v]!=null);
+        const comun=con.map(f=>data[f].k).sort()[0];
+        const vs=con.map(f=>{const x1=aumAt(f,comun),x0=aumAt(f,isoVentanasG[v]);return{f,x:tipo==='delta'?x1-x0:x1/x0-1};}).sort((a,b)=>b.x-a.x);
         if(vs.length>1)rk[v]={top:vs[0].f,bot:vs[vs.length-1].f};
       }
       h+=`<tr class="cat-row"><td colspan="${cols.length+3}"><span class="catin"><span class="cat-label">CATEGORÍA</span>${cat}<span class="unit">${mon} MM · ${unidad}</span></span></td></tr>`;
       for(const f of fondos){
         const d=data[f];
-        h+=`<tr class="drow" onclick="selectCatAUM('${cat}')"><td class="fname">${nombre(f)}${d.est?marcaEst(d.est):''}</td>`;
+        h+=`<tr class="drow" onclick="selectCatAUM('${cat}')"><td class="fname">${nombre(f)}${d.est?marcaEst(d.est):marcaLag(d.k)}</td>`;
         h+=d.fin!=null?`<td>${fmtMM(d.fin)}</td><td class="share">${tot?(d.fin/tot*100).toFixed(1)+'%':'—'}</td>`:`<td class="na">—</td><td class="na">—</td>`;
         for(const v of cols){
           const x=d[tipo][v];
