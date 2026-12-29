@@ -338,6 +338,9 @@ function ajuste(fondo,ini,fin){
   return bps;
 }
 
+// Retorno bruto compuesto: (1+neto)·(1+comisión)−1, todo en bps
+const aBruto=(neto,com)=>((1+neto/10000)*(1+com/10000)-1)*10000;
+
 function toSMV(iso){const[y,m,d]=iso.split('-');return`${d}/${m}/${y}`;}
 
 async function getFecha(iso, force=false){
@@ -390,7 +393,7 @@ function retorno(fondo,vcFin,isoFin,isoIni){
   const vcIni=vcAt(fondo,isoIni);
   if(!vcIni||!vcFin)return null;
   const neto=(vcFin/vcIni*factorRepartos(fondo,isoIni,isoFin)-1)*10000;
-  const bruto=neto+ajuste(fondo,new Date(isoIni),new Date(isoFin));
+  const bruto=aBruto(neto,ajuste(fondo,new Date(isoIni),new Date(isoFin)));
   return{neto,bruto};
 }
 
@@ -510,6 +513,7 @@ function renderTablas(rows){
   document.getElementById("content").innerHTML=`
     <div class="perf-block"><div class="block-title">Performance Bruta (bps)</div>${buildTable('bruto')}</div>
     <div class="perf-block"><div class="block-title">Performance Neta (bps)</div>${buildTable('neto')}</div>
+    <div class="note">Bruto = (1 + neto) × (1 + comisión del periodo) − 1.</div>
     <div class="note">* SURA Deuda Soberana reparte rendimientos cada trimestre y su valor cuota baja ese día. El retorno suma esos repartos con montos estimados, no oficiales.</div>`;
 }
 
@@ -587,7 +591,7 @@ function dibujarCharts(){
         const vc=i===0?vcBase:historico[d]?.[f];
         if(!vc)return null;
         const neto=(vc/vcBase*factorRepartos(f,fechas[0],d)-1)*10000;
-        const bruto=neto+ajuste(f,new Date(fechas[0]),new Date(d));
+        const bruto=aBruto(neto,ajuste(f,new Date(fechas[0]),new Date(d)));
         return +(tipo==='bruto'?bruto:neto).toFixed(2);
       });
       return{label:f,data,spanGaps:true,borderColor:color,backgroundColor:"transparent",
