@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Fondos Mutuos · Retorno vs Peers</title>
+<title>Fondos Mutuos · Retorno y AUM vs Peers</title>
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@300;400;500&display=swap" rel="stylesheet">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.js"></script>
 <style>
@@ -100,6 +100,27 @@ tr:last-child td{border-bottom:none;}
 tr.tot-row td{background:var(--bg);font-weight:500;border-top:1px solid var(--border);}
 td.share{color:var(--muted);}
 .unit{font-size:9px;opacity:.7;margin-left:6px;letter-spacing:.04em;}
+/* RESUMEN */
+.res-head{display:flex;justify-content:space-between;align-items:flex-end;flex-wrap:wrap;gap:8px;margin-bottom:10px;}
+.note{font-size:12px;color:var(--muted);line-height:1.5;max-width:860px;}
+.puesto{display:inline-block;min-width:30px;text-align:center;font-size:10px;padding:1px 5px;border-radius:3px;margin-left:6px;background:var(--bg);color:var(--muted);font-weight:400;}
+.puesto.p1{background:color-mix(in srgb,var(--green) 14%,transparent);color:var(--green);}
+.puesto.pu{background:color-mix(in srgb,var(--red) 14%,transparent);color:var(--red);}
+.est{color:var(--muted);cursor:help;margin-left:2px;}
+.aviso{font-size:12px;line-height:1.5;background:#fdf6e3;border:1px solid #e8d9a8;border-radius:var(--r);padding:8px 12px;margin-bottom:14px;color:#5c4a12;}
+.aviso:empty{display:none;}
+th.w280{min-width:280px;}th.w240{min-width:240px;}
+.ns{display:none;}
+@media(max-width:700px){
+  .wrap{padding:0 12px 40px;}
+  .nl{display:none;}.ns{display:inline;}
+  th.l,td.fname{position:sticky;left:0;z-index:1;width:124px;min-width:124px;max-width:124px;white-space:normal;line-height:1.25;border-right:1px solid var(--border);}
+  td.fname{background:var(--card);font-size:11px;}
+  tr.tot-row td.fname{background:var(--bg);}
+  .drow:hover td.fname,.drow.sel td.fname{background:#eef2f5;}
+  .catin{position:sticky;left:10px;display:inline-block;}
+  .chart-toolbar .ctrl select{min-width:0;width:100%;max-width:calc(100vw - 24px);}
+}
 </style>
 </head>
 <body>
@@ -114,7 +135,8 @@ td.share{color:var(--muted);}
 </header>
 
 <div class="tabs">
-  <button class="tab on" id="tabbtn-ret" onclick="verTab('ret')">Retornos</button>
+  <button class="tab on" id="tabbtn-res" onclick="verTab('res')">Resumen</button>
+  <button class="tab" id="tabbtn-ret" onclick="verTab('ret')">Retornos</button>
   <button class="tab" id="tabbtn-aum" onclick="verTab('aum')">AUM</button>
 </div>
 
@@ -129,7 +151,11 @@ td.share{color:var(--muted);}
 </div>
 <div class="status" id="status"></div>
 
-<div class="tabpane on" id="tab-ret">
+<div class="tabpane on" id="tab-res">
+<div id="content-res"><div class="empty">Selecciona una fecha de corte y presiona Calcular.</div></div>
+</div><!-- /tab-res -->
+
+<div class="tabpane" id="tab-ret">
 <div id="content"><div class="empty">Selecciona una fecha de corte y presiona Calcular.</div></div>
 
 <!-- CHART SECTION -->
@@ -141,7 +167,7 @@ td.share{color:var(--muted);}
       <select id="fondo-select" onchange="dibujarCharts()"><option value="">— Selecciona un fondo —</option></select>
     </div>
     <div style="display:flex;flex-direction:column;gap:7px;">
-      <div class="cbtns">
+      <div class="cbtns" id="ret-pills">
         <button class="cpill" onclick="chartRango(1,this)">1d</button>
         <button class="cpill" onclick="chartRango(3,this)">3d</button>
         <button class="cpill" onclick="chartRango(7,this)">7d</button>
@@ -175,6 +201,7 @@ td.share{color:var(--muted);}
 </div><!-- /tab-ret -->
 
 <div class="tabpane" id="tab-aum">
+<div class="aviso" id="aviso-aum"></div>
 <div id="content-aum"><div class="empty">Selecciona una fecha de corte y presiona Calcular.</div></div>
 
 <div class="chart-section" id="chart-section-aum">
@@ -254,6 +281,18 @@ const COM_CAMBIOS = [
   ["CRED. CONSERVAD. LIQUIDEZ S/ CREDICORP SAF","2026-09-21",90.86],["CRED. CONSERVADOR LIQUIDEZ $ CREDICORP SAF","2026-09-21",63.72]
 ];
 
+// Repartos de fondos distributivos: [fondo, fecha en que baja el valor cuota, S/ por cuota]
+// ESTIMADOS (no son cifras oficiales): caída del valor cuota ese día frente a lo que se habría movido
+// según SURA Renta Soles (beta 2.03, R² 0.87 en 2026; error típico ±5 bps por reparto).
+// Al tener el monto oficial, reemplazarlo aquí. Agregar una línea por cada reparto nuevo.
+const REPARTOS = [
+  ["SURA DEUDA SOBER. DISTRIB. S/ FONDOS SURA SAF","2026-03-23",1.7764],
+  ["SURA DEUDA SOBER. DISTRIB. S/ FONDOS SURA SAF","2026-06-23",2.0151],
+  ["SURA DEUDA SOBER. DISTRIB. S/ FONDOS SURA SAF","2026-09-23",1.6663],
+  ["SURA DEUDA SOBER. DISTRIB. S/ FONDOS SURA SAF","2026-12-23",1.8156]
+];
+const esDistributivo=f=>REPARTOS.some(x=>x[0]===f);
+
 // Colores fijos por SAF
 const SAF_COLOR={credicorp:"#e07b20",bbva:"#003366",sura:"#2a2a2a",interfondo:"#2a7a2a",scotia:"#c0392b"};
 function safColor(n){
@@ -267,19 +306,22 @@ function safColor(n){
 
 let historico = {};
 let aumIdx = {};
+let aumSosp = {}; // patrimonio descartado por el worker: {fecha:{fondo:valor}}
+let rowsG = [];
 let isoVentanasG = {};
 let chartBruto = null, chartNeto = null;
 let currentIsoFin = null;
 
-function hoyHabil(){const d=new Date();while(d.getDay()===0||d.getDay()===6)d.setDate(d.getDate()-1);return d.toISOString().slice(0,10);}
-function isoRestar(iso,dias){const d=new Date(iso);d.setDate(d.getDate()-dias);return d.toISOString().slice(0,10);}
+const hoyLima=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'America/Lima',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
+function hoyHabil(){let k=hoyLima();while([0,6].includes(new Date(k).getUTCDay()))k=isoRestar(k,1);return k;}
+function isoRestar(iso,dias){const d=new Date(iso);d.setUTCDate(d.getUTCDate()-dias);return d.toISOString().slice(0,10);}
 function fechaMasCercana(iso){const keys=Object.keys(historico).filter(k=>k<=iso).sort();return keys.length?keys[keys.length-1]:null;}
 
 document.getElementById("d1").value = hoyHabil();
 
 function setFin(modo){
   if(modo==='hoy'){const keys=Object.keys(historico).sort();document.getElementById("d1").value=keys.length?keys[keys.length-1]:hoyHabil();}
-  else{const d=new Date();while(d.getDay()!==5)d.setDate(d.getDate()-1);document.getElementById("d1").value=d.toISOString().slice(0,10);}
+  else{let k=hoyLima();while(new Date(k).getUTCDay()!==5)k=isoRestar(k,1);document.getElementById("d1").value=k;}
 }
 
 function comVigente(fondo,fecha){
@@ -304,8 +346,9 @@ async function getFecha(iso, force=false){
   const url=`${WORKER}/?fecha=${encodeURIComponent(toSMV(iso))}${force?"&force=1":""}`;
   const res=await fetch(url);
   const data=await res.json();
-  if(data.fondos&&Object.keys(data.fondos).length>0)historico[iso]=data.fondos;
+  if(data.fondos&&Object.keys(data.fondos).length>0)historico[iso]={...(historico[iso]||{}),...data.fondos};
   if(data.aum&&Object.keys(data.aum).length>0)aumIdx[iso]={...(aumIdx[iso]||{}),...data.aum};
+  if(data.sospechosos&&Object.keys(data.sospechosos).length){aumSosp[iso]=data.sospechosos;for(const f in data.sospechosos)if(aumIdx[iso])delete aumIdx[iso][f];}
   return data.fondos||{};
 }
 
@@ -318,11 +361,12 @@ async function cargarHistorico(){
   try{
     const r2=await fetch(`${WORKER}/aum`);
     const d2=await r2.json();
+    if(d2.sospechosos)aumSosp={...d2.sospechosos};
     if(d2.fechas){for(const[k,v] of Object.entries(d2.fechas))aumIdx[k]={...v,...(aumIdx[k]||{})};}
   }catch(e){}
 }
 
-// Último valor cuota publicado ≤ iso (hasta 5 días atrás): cubre fondos que no publican fines de semana (Scotia)
+// Último valor cuota publicado ≤ iso (hasta 5 días atrás): cubre días que un fondo no reportó
 function vcAt(fondo,iso){
   if(!iso)return null;
   if(historico[iso]?.[fondo])return historico[iso][fondo];
@@ -331,10 +375,21 @@ function vcAt(fondo,iso){
   return ks.length?historico[ks[ks.length-1]][fondo]:null;
 }
 
+// Factor por repartos cobrados entre dos fechas, reinvertidos al valor cuota del día del reparto
+function factorRepartos(fondo,isoIni,isoFin){
+  let k=1;
+  for(const[f,fecha,monto] of REPARTOS){
+    if(f!==fondo||fecha<=isoIni||fecha>isoFin)continue;
+    const vc=historico[fecha]?.[fondo];
+    if(vc)k*=1+monto/vc;
+  }
+  return k;
+}
+
 function retorno(fondo,vcFin,isoFin,isoIni){
   const vcIni=vcAt(fondo,isoIni);
   if(!vcIni||!vcFin)return null;
-  const neto=(vcFin/vcIni-1)*10000;
+  const neto=(vcFin/vcIni*factorRepartos(fondo,isoIni,isoFin)-1)*10000;
   const bruto=neto+ajuste(fondo,new Date(isoIni),new Date(isoFin));
   return{neto,bruto};
 }
@@ -399,13 +454,14 @@ async function calcular(){
 
   const fmtD=iso=>new Date(iso+'T12:00:00').toLocaleDateString('es-PE',{day:'2-digit',month:'short',year:'numeric'});
   st(`Cierre al ${fmtD(currentIsoFin)}`);
+  rowsG=rows;
   renderTablas(rows);
   poblarSelectFondo();
   document.getElementById("chart-section").classList.add("visible");
-  // Default YTD en chart
-  document.getElementById("c0").value=isoYTD;
-  document.getElementById("c1").value=currentIsoFin;
+  // Redibuja el gráfico con la fecha nueva, en el rango que estaba elegido (YTD si no había)
+  (document.querySelector("#ret-pills .cpill.on")||document.querySelector("#ret-pills .cpill:last-child")).click();
   renderAUM();
+  renderResumen();
   document.getElementById("btnCalc").disabled=false;
 }
 
@@ -426,17 +482,15 @@ function renderTablas(rows){
       }
     }
     let html=`<div class="tcard"><div class="tscroll"><table>
-      <thead><tr><th class="l" style="min-width:280px">Fondo</th>${cols.map(v=>`<th>${colLabels[v]}</th>`).join('')}</tr></thead><tbody>`;
+      <thead><tr><th class="l w280">Fondo</th>${cols.map(v=>`<th>${colLabels[v]}</th>`).join('')}</tr></thead><tbody>`;
     let lastCat=null;
     for(const r of rows){
       if(r.cat!==lastCat){
-        html+=`<tr class="cat-row"><td colspan="${cols.length+1}"><span class="cat-label">CATEGORÍA</span>${r.cat}</td></tr>`;
+        html+=`<tr class="cat-row"><td colspan="${cols.length+1}"><span class="catin"><span class="cat-label">CATEGORÍA</span>${r.cat}</span></td></tr>`;
         lastCat=r.cat;
       }
-      const icc=/CREDICORP|^CC |^CRED\./i.test(r.f)?'cc':'';
-      const sel=false;
       html+=`<tr class="drow" onclick="selectFondoChart('${r.f.replace(/'/g,"\\'")}')">`;
-      html+=`<td class="fname"><span class="${icc}">${r.f}</span></td>`;
+      html+=`<td class="fname">${nombre(r.f)}${esDistributivo(r.f)?'<span class="est" title="Incluye repartos trimestrales estimados">*</span>':''}</td>`;
       for(const v of cols){
         const ret=r.rets[v];const val=ret?.[tipo];
         if(val===null||val===undefined||isNaN(val)){html+=`<td class="na">—</td>`;}
@@ -455,7 +509,8 @@ function renderTablas(rows){
 
   document.getElementById("content").innerHTML=`
     <div class="perf-block"><div class="block-title">Performance Bruta (bps)</div>${buildTable('bruto')}</div>
-    <div class="perf-block"><div class="block-title">Performance Neta (bps)</div>${buildTable('neto')}</div>`;
+    <div class="perf-block"><div class="block-title">Performance Neta (bps)</div>${buildTable('neto')}</div>
+    <div class="note">* SURA Deuda Soberana reparte rendimientos cada trimestre y su valor cuota baja ese día. El retorno suma esos repartos con montos estimados, no oficiales.</div>`;
 }
 
 function poblarSelectFondo(){
@@ -489,7 +544,7 @@ function chartRango(n,btn){
   }
   document.getElementById("c0").value=isoIni;
   document.getElementById("c1").value=isoFin;
-  document.querySelectorAll(".cpill").forEach(b=>b.classList.remove("on"));
+  document.querySelectorAll("#ret-pills .cpill").forEach(b=>b.classList.remove("on"));
   if(btn)btn.classList.add("on");
   dibujarCharts();
 }
@@ -497,7 +552,7 @@ function chartRango(n,btn){
 function chartRangoCustom(){
   const i=document.getElementById("c0").value,f=document.getElementById("c1").value;
   if(!i||!f||i>=f)return;
-  document.querySelectorAll(".cpill").forEach(b=>b.classList.remove("on"));
+  document.querySelectorAll("#ret-pills .cpill").forEach(b=>b.classList.remove("on"));
   dibujarCharts();
 }
 
@@ -517,30 +572,25 @@ function dibujarCharts(){
   const fechas=Object.keys(historico).filter(d=>d>=isoIni&&d<=isoFin).sort();
   if(fechas.length<2)return;
 
-  const dark=false; // siempre tema claro
-  const gridC=dark?"#2e2d28":"#e2dfd6";
-  const tickC=dark?"#4a4944":"#b8b5ac";
+  const gridC="#e2dfd6";
+  const tickC="#b8b5ac";
 
   function buildDatasets(tipo){
     return peers.map((f,i)=>{
       const isSel=f===fondo;
       const isCC=/CREDICORP|^CC |^CRED\./i.test(f);
       const color=safColor(f);
-      const vcBase=historico[fechas[0]]?.[f];
+      const vcBase=vcAt(f,fechas[0]);
       if(!vcBase)return null;
-      const data=[];
-      const labels=[];
-      let prevVC=vcBase;
-      for(const d of fechas){
-        const vc=historico[d]?.[f];
-        if(!vc)continue;
-        const neto=(vc/vcBase-1)*10000;
+      // Un punto por fecha para todos los fondos; si un fondo no reportó ese día queda vacío y la línea lo une
+      const data=fechas.map((d,i)=>{
+        const vc=i===0?vcBase:historico[d]?.[f];
+        if(!vc)return null;
+        const neto=(vc/vcBase*factorRepartos(f,fechas[0],d)-1)*10000;
         const bruto=neto+ajuste(f,new Date(fechas[0]),new Date(d));
-        data.push(tipo==='bruto'?+bruto.toFixed(2):+neto.toFixed(2));
-        labels.push(d.slice(5));
-        prevVC=vc;
-      }
-      return{label:f,data,labels,borderColor:color,backgroundColor:"transparent",
+        return +(tipo==='bruto'?bruto:neto).toFixed(2);
+      });
+      return{label:f,data,spanGaps:true,borderColor:color,backgroundColor:"transparent",
         borderWidth:isSel?2.5:1.2,borderDash:isSel?[]:[4,3],pointRadius:0,tension:0.3,order:isSel?0:1,
         opacity:isSel?1:0.65};
     }).filter(Boolean);
@@ -548,7 +598,7 @@ function dibujarCharts(){
 
   function renderChart(canvasId,legendId,tipo){
     const datasets=buildDatasets(tipo);
-    const mainLabels=datasets.find(d=>d.label===fondo)?.labels||datasets[0]?.labels||[];
+    const mainLabels=fechas.map(d=>d.slice(5));
     const canvas=document.getElementById(canvasId);
     const existing=Chart.getChart(canvas);
     if(existing)existing.destroy();
@@ -560,7 +610,7 @@ function dibujarCharts(){
         interaction:{mode:"index",intersect:false},
         plugins:{
           legend:{display:false},
-          tooltip:{callbacks:{label:c=>{const v=+c.raw;return` ${shortName(c.dataset.label)}: ${v>=0?"+":""}${v.toFixed(1)} bps`;}}}
+          tooltip:{callbacks:{label:c=>{if(c.raw==null)return null;const v=+c.raw;return` ${shortName(c.dataset.label)}: ${v>=0?"+":""}${v.toFixed(1)} bps`;}}}
         },
         scales:{
           x:{ticks:{color:tickC,font:{family:"'IBM Plex Mono'",size:10},maxTicksLimit:8,autoSkip:true},grid:{color:gridC}},
@@ -579,6 +629,11 @@ function dibujarCharts(){
   renderChart("chart-neto","legend-neto","neto");
 }
 
+const esCC=f=>/CREDICORP|^CC |^CRED\./i.test(f);
+const nombreCorto=f=>shortName(f).replace(/^INTERFONDO-/,"").replace(/\s+SERIE [AB]$/,"").replace(/ CREDICORP SAF$/,"");
+// Nombre completo en pantalla ancha, corto en celular
+const nombre=f=>`<span class="${esCC(f)?'cc':''}"><span class="nl">${f}</span><span class="ns">${nombreCorto(f)}</span></span>`;
+
 function shortName(f){
   if(/CREDICORP SAF|CREDICORP SAF/.test(f))return f.replace(/ CREDICORP SAF$/,"").replace(/FONDOS SURA SAF-/,"").trim();
   return f.replace(/ BBVA SAF$/,"").replace(/ FONDOS SURA SAF$/,"").replace(/FONDOS SURA SAF-/,"").replace(/ INTERFONDO$/,"").replace(/ SCOTIA FONDOS$/,"").replace(/ SERIE B$/,"").trim();
@@ -586,8 +641,80 @@ function shortName(f){
 
 
 /* ======================= AUM ======================= */
+const safNombre=f=>esCC(f)?'Credicorp':/BBVA/i.test(f)?'BBVA':/SURA/i.test(f)?'SURA':/INTERFONDO|^IF /i.test(f)?'Interfondo':'Scotia';
+
+/* ======================= RESUMEN ======================= */
+let resTipo='bruto';
+function setResTipo(t){resTipo=t;renderResumen();}
+
+function renderResumen(){
+  const cols=['1','3','7','15','30','mtd','3m','ytd'];
+  const L={'1':'1d','3':'3d','7':'7d','15':'15d','30':'30d','mtd':'MTD','3m':'3M','ytd':'YTD'};
+  const chip=(p,n)=>`<span class="puesto ${p===1?'p1':p===n?'pu':''}">${p}/${n}</span>`;
+  const th=cols.map(v=>`<th>${L[v]}</th>`).join('');
+
+  // Diferencia contra el promedio simple de los peers y puesto en la categoría
+  let h=`<table><thead><tr><th class="l w280">Fondo</th>${th}</tr></thead><tbody>`;
+  for(const[cat,fondos] of Object.entries(CATS)){
+    for(const f of fondos.filter(esCC)){
+      h+=`<tr class="drow" onclick="irAFondo('${f}')"><td class="fname">${nombre(f)}</td>`;
+      for(const v of cols){
+        const vals=rowsG.filter(r=>r.cat===cat&&r.rets[v]).map(r=>({f:r.f,x:r.rets[v][resTipo]})).filter(o=>!isNaN(o.x));
+        const mio=vals.find(o=>o.f===f),peers=vals.filter(o=>o.f!==f);
+        if(!mio||!peers.length){h+=`<td class="na">—</td>`;continue;}
+        const dif=mio.x-peers.reduce((a,o)=>a+o.x,0)/peers.length;
+        const puesto=1+peers.filter(o=>o.x>mio.x).length;
+        h+=`<td class="${Math.abs(dif)<0.05?'neu':dif>0?'pos':'neg'}">${dif>=0?'+':''}${dif.toFixed(1)}${chip(puesto,vals.length)}</td>`;
+      }
+      h+=`</tr>`;
+    }
+  }
+  h+=`</tbody></table>`;
+
+  // Participación de mercado y su cambio en puntos porcentuales
+  const share=(f,fondos,iso)=>{
+    const xs=fondos.map(p=>aumAt(p,iso));
+    if(xs.some(x=>x==null))return null;
+    return aumAt(f,iso)/xs.reduce((a,b)=>a+b,0)*100;
+  };
+  let a=`<table><thead><tr><th class="l w280">Fondo</th><th>AUM MM</th><th>Part.</th>${th}</tr></thead><tbody>`;
+  let hayEst=false;
+  for(const[cat,fondos] of Object.entries(CATS)){
+    for(const f of fondos.filter(esCC)){
+      const fin=aumAt(f,currentIsoFin),s1=share(f,fondos,currentIsoFin);
+      const est=fondos.map(p=>aumInfo(p,currentIsoFin)?.est).filter(Boolean).sort()[0];
+      if(est)hayEst=true;
+      a+=`<tr class="drow" onclick="irAAUM('${cat}')"><td class="fname">${nombre(f)}</td>`;
+      a+=`<td>${fin==null?'—':(esUSD(cat)?'US$ ':'S/ ')+fmtMM(fin)}</td><td class="share">${s1==null?'—':s1.toFixed(1)+'%'+(est?'<span class="est" title="Un peer tiene patrimonio sostenido">†</span>':'')}</td>`;
+      for(const v of cols){
+        const s0=est&&isoVentanasG[v]>=est?null:share(f,fondos,isoVentanasG[v]);
+        if(s0==null||s1==null){a+=`<td class="na">—</td>`;continue;}
+        const x=s1-s0;
+        a+=`<td class="${Math.abs(x)<0.05?'neu':x>0?'pos':'neg'}">${x>=0?'+':''}${x.toFixed(1)}</td>`;
+      }
+      a+=`</tr>`;
+    }
+  }
+  a+=`</tbody></table>`;
+
+  const caja=t=>`<div class="tcard"><div class="tscroll">${t}</div></div>`;
+  document.getElementById("content-res").innerHTML=`
+    <div class="res-head">
+      <div class="note">Cuánto le saca cada fondo de Credicorp al promedio simple de sus peers, y su puesto en la categoría.</div>
+      <div class="cbtns">
+        <button class="cpill ${resTipo==='bruto'?'on':''}" onclick="setResTipo('bruto')">Bruto</button>
+        <button class="cpill ${resTipo==='neto'?'on':''}" onclick="setResTipo('neto')">Neto</button>
+      </div>
+    </div>
+    <div class="perf-block"><div class="block-title">Diferencia vs peers · retorno ${resTipo} (bps)</div>${caja(h)}</div>
+    <div class="perf-block"><div class="block-title">Participación de mercado · cambio en puntos porcentuales</div>${caja(a)}</div>
+    <div class="note">Deuda Corporativa tiene un solo peer (SURA), con repartos trimestrales estimados.${hayEst?' † Categoría con un peer cuyo patrimonio reciente fue descartado por inconsistente; se usa su último dato bueno.':''}</div>`;
+}
+function irAFondo(f){verTab('ret');selectFondoChart(f);}
+function irAAUM(cat){verTab('aum');selectCatAUM(cat);}
+
 function verTab(t){
-  for(const x of ['ret','aum']){
+  for(const x of ['res','ret','aum']){
     document.getElementById('tab-'+x).classList.toggle('on',x===t);
     document.getElementById('tabbtn-'+x).classList.toggle('on',x===t);
   }
@@ -601,17 +728,24 @@ function tcAt(iso){
   const ks=Object.keys(aumIdx).filter(k=>k<=iso&&aumIdx[k]._TC).sort();
   return ks.length?aumIdx[ks[ks.length-1]]._TC:null;
 }
-// AUM de un fondo en MM de la moneda de su categoría (arrastra hasta 7 días)
-function aumAt(f,iso){
+// AUM de un fondo en MM de la moneda de su categoría. Arrastra el último dato bueno: hasta 7 días,
+// o hasta 60 si lo publicado después fue descartado por inconsistente. est = fecha del dato usado en ese caso.
+function aumInfo(f,iso){
   if(!iso)return null;
-  const lim=isoRestar(iso,7);
-  const ks=Object.keys(aumIdx).filter(k=>k<=iso&&k>=lim&&aumIdx[k][f]>0).sort();
-  if(!ks.length)return null;
-  const k=ks[ks.length-1];
-  let v=aumIdx[k][f];
-  if(esUSD(catDe(f))){const tc=aumIdx[k]._TC||tcAt(k);if(!tc)return null;v=v/tc;}
-  return v/1e6;
+  let sosp=false;
+  for(let i=0,k=iso;i<=(sosp?60:7);i++,k=isoRestar(k,1)){
+    let v=aumIdx[k]?.[f];
+    if(v>0){
+      if(esUSD(catDe(f))){const tc=aumIdx[k]._TC||tcAt(k);if(!tc)return null;v=v/tc;}
+      return{v:v/1e6,est:sosp?k:null};
+    }
+    if(aumSosp[k]&&f in aumSosp[k])sosp=true;
+  }
+  return null;
 }
+const aumAt=(f,iso)=>aumInfo(f,iso)?.v??null;
+const fechaCorta=iso=>iso.slice(8,10)+'/'+iso.slice(5,7);
+const marcaEst=k=>`<span class="est" title="La SAF reportó un patrimonio inconsistente; se usa el del ${fechaCorta(k)}">†</span>`;
 const fmtMM=v=>v.toLocaleString('es-PE',{minimumFractionDigits:1,maximumFractionDigits:1});
 
 function renderAUM(){
@@ -628,10 +762,12 @@ function renderAUM(){
   const data={};
   for(const[cat,fondos] of Object.entries(CATS)){
     for(const f of fondos){
-      const fin=aumAt(f,iso);
-      const d={fin,delta:{},pct:{}};
+      const info=aumInfo(f,iso);
+      const fin=info?.v??null;
+      const d={fin,est:info?.est||null,delta:{},pct:{}};
       for(const v of cols){
-        const ini=aumAt(f,isoVentanasG[v]);
+        // Con dato sostenido, no hay variación que medir si la ventana empieza después de ese dato
+        const ini=d.est&&isoVentanasG[v]>=d.est?null:aumAt(f,isoVentanasG[v]);
         d.delta[v]=(fin!=null&&ini!=null)?fin-ini:null;
         d.pct[v]=(fin!=null&&ini)?(fin/ini-1)*100:null;
       }
@@ -642,7 +778,7 @@ function renderAUM(){
   function tabla(tipo){ // 'delta' | 'pct'
     const unidad=tipo==='delta'?'Δ MM':'Δ %';
     let h=`<div class="tcard"><div class="tscroll"><table><thead><tr>
-      <th class="l" style="min-width:240px">Fondo</th><th>AUM MM</th><th>Part.</th>
+      <th class="l w240">Fondo</th><th>AUM MM</th><th>Part.</th>
       ${cols.map(v=>`<th>${colLabels[v]}</th>`).join('')}</tr></thead><tbody>`;
     for(const[cat,fondos] of Object.entries(CATS)){
       const mon=esUSD(cat)?'US$':'S/';
@@ -653,11 +789,10 @@ function renderAUM(){
         const vs=fondos.map(f=>({f,x:data[f][tipo][v]})).filter(o=>o.x!=null).sort((a,b)=>b.x-a.x);
         if(vs.length>1)rk[v]={top:vs[0].f,bot:vs[vs.length-1].f};
       }
-      h+=`<tr class="cat-row"><td colspan="${cols.length+3}"><span class="cat-label">CATEGORÍA</span>${cat}<span class="unit">${mon} MM · ${unidad}</span></td></tr>`;
+      h+=`<tr class="cat-row"><td colspan="${cols.length+3}"><span class="catin"><span class="cat-label">CATEGORÍA</span>${cat}<span class="unit">${mon} MM · ${unidad}</span></span></td></tr>`;
       for(const f of fondos){
         const d=data[f];
-        const icc=/CREDICORP|^CC |^CRED\./i.test(f)?'cc':'';
-        h+=`<tr class="drow" onclick="selectCatAUM('${cat}')"><td class="fname"><span class="${icc}">${f}</span></td>`;
+        h+=`<tr class="drow" onclick="selectCatAUM('${cat}')"><td class="fname">${nombre(f)}${d.est?marcaEst(d.est):''}</td>`;
         h+=d.fin!=null?`<td>${fmtMM(d.fin)}</td><td class="share">${tot?(d.fin/tot*100).toFixed(1)+'%':'—'}</td>`:`<td class="na">—</td><td class="na">—</td>`;
         for(const v of cols){
           const x=d[tipo][v];
@@ -683,6 +818,10 @@ function renderAUM(){
     }
     return h+`</tbody></table></div></div>`;
   }
+
+  const ests=Object.keys(data).filter(f=>data[f].est);
+  document.getElementById("aviso-aum").innerHTML=ests.length?
+    `† ${[...new Set(ests.map(safNombre))].join(' y ')} reportó a la SMV un patrimonio inconsistente en ${ests.length} fondo${ests.length>1?'s':''}. Se mantiene el último dato bueno (${[...new Set(ests.map(f=>fechaCorta(data[f].est)))].join(', ')}) hasta que lo corrija; las variaciones posteriores a esa fecha salen vacías.`:'';
 
   const tc=tcAt(iso);
   cont.innerHTML=`
